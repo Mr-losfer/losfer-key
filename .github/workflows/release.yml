@@ -36,7 +36,7 @@ env:
 
 jobs:
   android:
-    name: Build signed Android release
+    name: Build Android release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -63,6 +63,7 @@ jobs:
           fi
 
       - name: Prepare Android keystore
+        id: keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -70,9 +71,11 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "ANDROID_KEYSTORE_BASE64 secret is required for signed builds." >&2
-            exit 1
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "No ANDROID_KEYSTORE_BASE64 secret; building debug-signed preview APK/AAB."
+            exit 0
           fi
+          echo "signed=true" >> "$GITHUB_OUTPUT"
           mkdir -p android/app
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
           cat > android/key.properties <<EOF
@@ -156,8 +159,18 @@ jobs:
           cp ci-profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/
 
       - name: Get dependencies
-        if: steps.ios_secrets.outputs.available == 'true'
         run: flutter pub get
+
+      - name: Verify iOS build (unsigned)
+        if: steps.ios_secrets.outputs.available != 'true'
+        env:
+          RELEASE_OWNER: ${{ github.repository_owner }}
+          RELEASE_REPO: ${{ github.event.repository.name }}
+        run: |
+          echo "iOS signing secrets not configured; compiling without codesign to verify iOS build."
+          flutter build ios --release --no-codesign \
+            --dart-define=RELEASE_OWNER="$RELEASE_OWNER" \
+            --dart-define=RELEASE_REPO="$RELEASE_REPO"
 
       - name: Build IPA
         if: steps.ios_secrets.outputs.available == 'true'
