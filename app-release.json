@@ -3,8 +3,8 @@
   "buildNumber": 1,
   "minSupported": "0.0.0",
   "forceUpdate": false,
-  "releaseNotes": "fix: use built-in haptics and decouple Android publish from iOS queue",
+  "releaseNotes": "LS KEY 正式签名版：修复密码弹窗关闭、默认白天并支持深色模式、更新应用图标与名称",
   "androidApkUrl": "https://github.com/Mr-losfer/losfer-key/releases/download/v1.0.0/losfer-key-android.apk",
   "iosAppUrl": null,
-  "publishedAt": "2026-12-26T16:14:45.701964+00:00"
+  "publishedAt": "2026-12-26T16:37:00.699495+00:00"
 }
