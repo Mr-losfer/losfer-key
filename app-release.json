@@ -3,8 +3,8 @@
   "buildNumber": 1,
   "minSupported": "0.0.0",
   "forceUpdate": false,
-  "releaseNotes": "首个版本：端到端加密动态口令、GitHub 私有同步、手势弹窗与触觉反馈",
-  "androidApkUrl": null,
+  "releaseNotes": "fix: use built-in haptics and decouple Android publish from iOS queue",
+  "androidApkUrl": "https://github.com/Mr-losfer/losfer-key/releases/download/v1.0.0/losfer-key-android.apk",
   "iosAppUrl": null,
-  "publishedAt": "2026-12-26T15:45:16.409481+00:00"
+  "publishedAt": "2026-12-26T16:14:45.701964+00:00"
 }
