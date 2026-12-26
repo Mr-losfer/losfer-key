@@ -1,0 +1,10 @@
+{
+  "version": "1.0.0",
+  "buildNumber": 1,
+  "minSupported": "0.0.0",
+  "forceUpdate": false,
+  "releaseNotes": "首个版本：端到端加密动态口令、GitHub 私有同步、手势弹窗与触觉反馈",
+  "androidApkUrl": null,
+  "iosAppUrl": null,
+  "publishedAt": "2026-12-26T15:45:16.409481+00:00"
+}

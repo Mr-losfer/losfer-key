@@ -1,0 +1,266 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      force_update:
+        description: 'Force update on all clients'
+        type: boolean
+        default: false
+      min_supported:
+        description: 'Minimum supported version (clients below this are forced)'
+        type: string
+        default: '0.0.0'
+      release_notes:
+        description: 'Release notes shown in the update sheet'
+        type: string
+        default: ''
+      ios_app_url:
+        description: 'Optional App Store / TestFlight URL (overrides IPA link)'
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: '3.50.4'
+  JAVA_VERSION: '21'
+
+jobs:
+  android:
+    name: Build signed Android release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Verify tag matches pubspec version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          PUB_VERSION=$(python3 -c "import re; print(re.search(r'^version:\s*(.+)\+\d+', open('pubspec.yaml').read(), re.M).group(1).strip())")
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          if [ "$PUB_VERSION" != "$TAG_VERSION" ]; then
+            echo "Tag $TAG_VERSION does not match pubspec version $PUB_VERSION" >&2
+            exit 1
+          fi
+
+      - name: Prepare Android keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "ANDROID_KEYSTORE_BASE64 secret is required for signed builds." >&2
+            exit 1
+          fi
+          mkdir -p android/app
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+          cat > android/key.properties <<EOF
+          storePassword=$ANDROID_KEYSTORE_PASSWORD
+          keyPassword=$ANDROID_KEY_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          storeFile=upload-keystore.jks
+          EOF
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
+
+      - name: Build APK and App Bundle
+        env:
+          RELEASE_OWNER: ${{ github.repository_owner }}
+          RELEASE_REPO: ${{ github.event.repository.name }}
+        run: |
+          flutter build apk --release \
+            --dart-define=RELEASE_OWNER="$RELEASE_OWNER" \
+            --dart-define=RELEASE_REPO="$RELEASE_REPO"
+          flutter build appbundle --release \
+            --dart-define=RELEASE_OWNER="$RELEASE_OWNER" \
+            --dart-define=RELEASE_REPO="$RELEASE_REPO"
+
+      - name: Stage Android artifacts
+        run: |
+          mkdir -p "$RUNNER_TEMP/artifacts"
+          cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/artifacts/losfer-key-android.apk"
+          cp build/app/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/artifacts/losfer-key-android.aab"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-artifacts
+          path: ${{ runner.temp }}/artifacts/*
+
+  ios:
+    name: Build signed iOS release
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Check iOS signing secrets
+        id: ios_secrets
+        env:
+          CERT: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          PROFILE: ${{ secrets.APPLE_PROVISION_PROFILE_BASE64 }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$CERT" ] && [ -n "$PROFILE" ] && [ -n "$TEAM" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "iOS signing secrets not configured; skipping IPA build."
+          fi
+
+      - name: Import certificate and provisioning profile
+        if: steps.ios_secrets.outputs.available == 'true'
+        env:
+          CERT: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          PROFILE: ${{ secrets.APPLE_PROVISION_PROFILE_BASE64 }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD || 'ci-keychain' }}
+        run: |
+          security create-keychain -p "$KEYCHAIN_PASSWORD" ci.keychain
+          security default-keychain -s ci.keychain
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" ci.keychain
+          echo "$CERT" | base64 --decode > ci-certificate.p12
+          security import ci-certificate.p12 -k ci.keychain -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" ci.keychain
+          echo "$PROFILE" | base64 --decode > ci-profile.mobileprovision
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          cp ci-profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/
+
+      - name: Get dependencies
+        if: steps.ios_secrets.outputs.available == 'true'
+        run: flutter pub get
+
+      - name: Build IPA
+        if: steps.ios_secrets.outputs.available == 'true'
+        env:
+          RELEASE_OWNER: ${{ github.repository_owner }}
+          RELEASE_REPO: ${{ github.event.repository.name }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          IOS_PROVISION_PROFILE_NAME: ${{ secrets.IOS_PROVISION_PROFILE_NAME }}
+          IOS_EXPORT_METHOD: ${{ secrets.IOS_EXPORT_METHOD || 'app-store' }}
+        run: |
+          sed -i '' "s/EXPORT_METHOD_PLACEHOLDER/$IOS_EXPORT_METHOD/g" ios/ExportOptions.plist
+          sed -i '' "s/TEAM_ID_PLACEHOLDER/$APPLE_TEAM_ID/g" ios/ExportOptions.plist
+          sed -i '' "s/PROFILE_NAME_PLACEHOLDER/$IOS_PROVISION_PROFILE_NAME/g" ios/ExportOptions.plist
+          flutter build ipa --release \
+            --export-options-plist=ios/ExportOptions.plist \
+            --dart-define=RELEASE_OWNER="$RELEASE_OWNER" \
+            --dart-define=RELEASE_REPO="$RELEASE_REPO"
+
+      - name: Stage iOS artifact
+        if: steps.ios_secrets.outputs.available == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/artifacts"
+          cp build/ios/ipa/*.ipa "$RUNNER_TEMP/artifacts/losfer-key-ios.ipa"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.ios_secrets.outputs.available == 'true'
+        with:
+          name: ios-artifact
+          path: ${{ runner.temp }}/artifacts/*
+
+  publish:
+    name: Publish release and update manifest
+    needs: [android, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-artifact*'
+          path: ${{ runner.temp }}/dist
+          merge-multiple: true
+
+      - name: Generate app-release.json
+        id: manifest
+        env:
+          RELEASE_OWNER: ${{ github.repository_owner }}
+          RELEASE_REPO: ${{ github.event.repository.name }}
+          FORCE_UPDATE: ${{ inputs.force_update || 'false' }}
+          MIN_SUPPORTED: ${{ inputs.min_supported || '0.0.0' }}
+          RELEASE_NOTES: ${{ inputs.release_notes || github.event.head_commit.message || 'Maintenance release' }}
+          IOS_APP_URL: ${{ inputs.ios_app_url || '' }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import datetime, json, os, re
+
+          pubspec = open('pubspec.yaml', encoding='utf-8').read()
+          version, build = re.search(r'^version:\s*(\S+)\+(\d+)', pubspec, re.M).groups()
+          owner = os.environ['RELEASE_OWNER']
+          repo = os.environ['RELEASE_REPO']
+          tag = f'v{version}'
+          base = f'https://github.com/{owner}/{repo}/releases/download/{tag}'
+          dist = os.path.join(os.environ['RUNNER_TEMP'], 'dist')
+          has_apk = os.path.isfile(os.path.join(dist, 'losfer-key-android.apk'))
+          has_ipa = os.path.isfile(os.path.join(dist, 'losfer-key-ios.ipa'))
+          manifest = {
+              'version': version,
+              'buildNumber': int(build),
+              'minSupported': os.environ['MIN_SUPPORTED'],
+              'forceUpdate': os.environ['FORCE_UPDATE'].lower() == 'true',
+              'releaseNotes': os.environ['RELEASE_NOTES'].strip(),
+              'androidApkUrl': f'{base}/losfer-key-android.apk' if has_apk else None,
+              'iosAppUrl': os.environ['IOS_APP_URL'] or (f'{base}/losfer-key-ios.ipa' if has_ipa else None),
+              'publishedAt': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+          }
+          out = os.path.join(os.environ['RUNNER_TEMP'], 'app-release.json')
+          with open(out, 'w', encoding='utf-8') as f:
+              json.dump(manifest, f, ensure_ascii=False, indent=2)
+          print(json.dumps(manifest, ensure_ascii=False, indent=2))
+          PY
+          cp "$RUNNER_TEMP/app-release.json" app-release.json
+          VERSION=$(python3 -c "import re; print(re.search(r'^version:\s*(\S+)\+', open('pubspec.yaml').read(), re.M).group(1))")
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Commit update manifest to default branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add app-release.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: publish app-release.json"
+            git push origin HEAD:${{ github.event.repository.default_branch }}
+          fi
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.manifest.outputs.tag }}
+          name: ${{ steps.manifest.outputs.tag }}
+          generate_release_notes: true
+          files: |
+            ${{ runner.temp }}/dist/*
+            ${{ runner.temp }}/app-release.json
