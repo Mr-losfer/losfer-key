@@ -1,8 +1,7 @@
 import 'package:flutter/services.dart';
-import 'package:vibration/vibration.dart';
 
-/// Tactile feedback layer. Falls back to platform HapticFeedback when the
-/// vibration pattern API is unavailable (e.g. iOS or desktop).
+/// Platform tactile feedback via Flutter's built-in HapticFeedback, which maps
+/// to Taptic Engine on iOS and the vibrator on Android without a native plugin.
 abstract final class AppHaptics {
   static Future<void> selection() => HapticFeedback.selectionClick();
 
@@ -12,27 +11,12 @@ abstract final class AppHaptics {
 
   static Future<void> heavy() => HapticFeedback.heavyImpact();
 
+  /// Two-beat confirmation tap.
   static Future<void> confirm() async {
-    try {
-      if (await Vibration.hasVibrator()) {
-        await Vibration.vibrate(pattern: const <int>[0, 16, 52, 26]);
-        return;
-      }
-    } on Object {
-      // Fall through to standard haptics.
-    }
+    await HapticFeedback.lightImpact();
+    await Future<void>.delayed(const Duration(milliseconds: 45));
     await HapticFeedback.mediumImpact();
   }
 
-  static Future<void> alert() async {
-    try {
-      if (await Vibration.hasVibrator()) {
-        await Vibration.vibrate(pattern: const <int>[0, 36, 64, 36]);
-        return;
-      }
-    } on Object {
-      // Fall through to standard haptics.
-    }
-    await HapticFeedback.heavyImpact();
-  }
+  static Future<void> alert() => HapticFeedback.heavyImpact();
 }
