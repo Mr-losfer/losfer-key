@@ -1,6 +1,6 @@
 {
   "@@locale": "zh",
-  "appTitle": "Losfer Key",
+  "appTitle": "LS KEY",
   "vaultTitle": "保险库",
   "unlockVault": "解锁保险库",
   "enterMasterPassword": "主密码仅保存在你的设备上，用于解密口令",

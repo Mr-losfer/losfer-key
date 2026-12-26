@@ -12,9 +12,21 @@ void main() {
               builder: (context) => TextButton(
                 onPressed: () => showFluidSheet<void>(
                   context,
-                  (_) => const Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Text('Sheet content'),
+                  (_) => Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        const Text('Sheet content'),
+                        Builder(
+                          builder: (sheetContext) => TextButton(
+                            onPressed: () =>
+                                FluidSheetHost.of(sheetContext).close(),
+                            child: const Text('Close programmatically'),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                   dismissible: dismissible,
                 ),
@@ -67,5 +79,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Sheet content'), findsOneWidget);
+  });
+
+  testWidgets('programmatic close dismisses a non-dismissible sheet',
+      (tester) async {
+    await tester.pumpWidget(harness(dismissible: false));
+    await tester.tap(find.text('Open sheet'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Close programmatically'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sheet content'), findsNothing);
   });
 }

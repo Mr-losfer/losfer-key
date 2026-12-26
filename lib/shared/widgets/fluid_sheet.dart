@@ -79,7 +79,6 @@ class FluidSheetController extends ChangeNotifier {
   void close([Object? result]) {
     if (_entry == null) return;
     _pendingResult = result;
-    if (!_entry!.dismissible) return;
     if (_animation.value <= 0.001) {
       _finish();
       return;
@@ -178,7 +177,7 @@ class _FluidSheetHostState extends State<FluidSheetHost>
             canPop: entry == null || entry.dismissible,
             onPopInvokedWithResult: (didPop, result) {
               if (didPop) return;
-              _controller.close();
+              if (entry != null && entry.dismissible) _controller.close();
             },
             child: Stack(
               fit: StackFit.expand,

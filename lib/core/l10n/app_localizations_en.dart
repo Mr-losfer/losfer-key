@@ -9,7 +9,7 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
-  String get appTitle => 'Losfer Key';
+  String get appTitle => 'LS KEY';
 
   @override
   String get vaultTitle => 'Vault';

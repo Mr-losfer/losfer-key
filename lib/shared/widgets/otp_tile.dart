@@ -118,7 +118,9 @@ class OtpTile extends StatelessWidget {
                     widthFactor: fraction.clamp(0.0, 1.0),
                     child: Container(
                       height: 1.4,
-                      color: urgent ? AppColors.terracotta : AppColors.brass.withValues(alpha: 0.75),
+                      color: urgent
+                          ? theme.colorScheme.error
+                          : theme.colorScheme.primary.withValues(alpha: 0.8),
                     ),
                   ),
                 ),

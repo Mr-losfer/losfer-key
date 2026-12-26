@@ -8,6 +8,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import '../../../core/haptics/app_haptics.dart';
 import '../../../core/l10n/app_localizations.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/theme_mode_provider.dart';
 import '../../../shared/widgets/code_ring.dart';
 import '../../../shared/widgets/otp_tile.dart';
 import '../../../shared/widgets/sheet_scaffold.dart';
@@ -85,6 +86,7 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
     final session = ref.watch(vaultControllerProvider);
     final now = ref.watch(clockProvider);
     final sync = ref.watch(syncControllerProvider);
+    final themeMode = ref.watch(themeModeProvider);
 
     ref.listen<VaultSession>(vaultControllerProvider, (previous, next) {
       if (next.status == VaultStatus.setup || next.status == VaultStatus.locked) {
@@ -132,10 +134,25 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        l10n.vaultTitle,
+                        l10n.appTitle,
                         style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                              letterSpacing: -0.4,
+                              letterSpacing: 0.4,
                             ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: themeMode == ThemeMode.dark
+                          ? 'Light mode'
+                          : 'Dark mode',
+                      onPressed: () async {
+                        await AppHaptics.selection();
+                        await ref.read(themeModeProvider.notifier).toggle();
+                      },
+                      icon: Icon(
+                        themeMode == ThemeMode.dark
+                            ? Icons.light_mode_outlined
+                            : Icons.dark_mode_outlined,
+                        size: 20,
                       ),
                     ),
                     IconButton(
@@ -153,9 +170,12 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
                             bottom: 2,
                             child: StatusDot(
                               color: !sync.isConfigured
-                                  ? AppColors.inkFaint
+                                  ? Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant
+                                      .withValues(alpha: 0.45)
                                   : sync.phase == SyncPhase.error
-                                      ? AppColors.terracotta
+                                      ? Theme.of(context).colorScheme.error
                                       : AppColors.sage,
                             ),
                           ),

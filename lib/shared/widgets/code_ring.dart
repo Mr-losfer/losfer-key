@@ -113,8 +113,8 @@ class CodeRing extends StatelessWidget {
                       fraction: fraction,
                       trackColor: theme.dividerColor,
                       progressColor: remainingSeconds <= 5
-                          ? AppColors.terracotta
-                          : AppColors.brass,
+                          ? theme.colorScheme.error
+                          : theme.colorScheme.primary,
                     ),
                   ),
                   Column(

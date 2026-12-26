@@ -98,7 +98,7 @@ abstract class AppLocalizations {
   /// No description provided for @appTitle.
   ///
   /// In zh, this message translates to:
-  /// **'Losfer Key'**
+  /// **'LS KEY'**
   String get appTitle;
 
   /// No description provided for @vaultTitle.
